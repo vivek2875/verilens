@@ -6,7 +6,7 @@ import { saveResult } from '@/lib/db/repository';
 import { runPipeline } from '@/lib/ml-runner';
 
 export const runtime = 'nodejs';
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 /** Runs an analysis and returns the saved record id once it finishes. See ./stream for live progress. */
 export async function POST(req: NextRequest) {
