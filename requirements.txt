@@ -1,6 +1,8 @@
 # Multi-Agent Fact-Checking System - Python Dependencies
 
 # Core Framework
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
 langgraph>=0.2.0
 langchain>=0.3.0
 langchain-core>=0.3.0
@@ -30,6 +32,10 @@ webdriver-manager>=4.0.0
 # Data Processing
 pandas>=2.0.0
 numpy>=1.24.0
+joblib>=1.3.0
+pillow>=10.0.0
+torch>=2.2.0
+transformers>=4.44.0
 
 # Database
 sqlalchemy>=2.0.0
