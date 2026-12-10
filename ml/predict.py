@@ -7,8 +7,12 @@ import argparse
 from pathlib import Path
 import numpy as np
 
-# Set Hugging Face cache to E: drive to conserve C: drive space
-os.environ.setdefault("HF_HOME", r"E:\.cache\huggingface")
+# Use a portable Hugging Face cache location. The previous Windows-only E: path
+# prevents model downloads when the service runs in a Linux container.
+if os.name == "nt":
+    os.environ.setdefault("HF_HOME", r"E:\.cache\huggingface")
+else:
+    os.environ.setdefault("HF_HOME", str(Path.home() / ".cache" / "huggingface"))
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent / "clip_artifacts"
 MODEL_PATH = ARTIFACTS_DIR / "classifier.joblib"
