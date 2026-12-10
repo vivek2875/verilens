@@ -8,7 +8,7 @@ import { sseResponse } from '@/lib/sse';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 900;
+export const maxDuration = 300;
 
 /**
  * Article X-Ray: fetches an article (or takes pasted text), finds its check-worthy claims
