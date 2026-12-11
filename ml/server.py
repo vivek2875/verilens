@@ -37,9 +37,12 @@ class AnalyzeRequest(BaseModel):
 
 @app.on_event("startup")
 def startup():
-    # Warm up models on startup
-    load_classifier()
-    load_clip()
+    # Model artifacts are optional at boot so that health checks remain available
+    # while a deployment downloads models or when private artifacts are supplied
+    # separately from the public source repository.
+    if os.getenv("WARM_MODELS", "").lower() in {"1", "true", "yes"}:
+        load_classifier()
+        load_clip()
 
 @app.get("/health")
 def health():
