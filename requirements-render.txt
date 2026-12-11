@@ -1,0 +1,13 @@
+# Lean production runtime for the Render ML web service.
+# Development, notebooks, browser automation and optional LLM packages stay out
+# of the container so the service can fit smaller compute plans.
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+python-dotenv==1.0.1
+numpy==1.26.4
+joblib==1.4.2
+pillow==11.0.0
+requests==2.32.3
+transformers==4.47.1
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
