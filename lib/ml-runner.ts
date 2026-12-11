@@ -14,6 +14,9 @@ export interface PipelineInput {
 
 // A debate can take several minutes; this is only a safety net against a hung process.
 const PIPELINE_TIMEOUT_MS = Number(process.env.ML_TIMEOUT_MS ?? 10 * 60 * 1000);
+// Public fallback for the deployed service. Set ML_API_URL to override this in
+// another environment (for example, a staging or self-hosted ML service).
+const DEFAULT_ML_API_URL = 'https://verilens-ml.onrender.com';
 
 /**
  * Runs the ML pipeline and resolves with its result, calling `onEvent` for each
@@ -39,8 +42,8 @@ async function runRaw(
   onEvent: (e: PipelineEvent) => void,
   signal?: AbortSignal
 ): Promise<unknown> {
-  const raw = process.env.ML_API_URL;
-  const apiUrl = raw ? raw.replace('//localhost', '//127.0.0.1').replace(/\/$/, '') : null;
+  const raw = process.env.ML_API_URL ?? DEFAULT_ML_API_URL;
+  const apiUrl = raw.replace('//localhost', '//127.0.0.1').replace(/\/$/, '');
 
   if (apiUrl) {
     try {
