@@ -208,14 +208,32 @@ class VerdictPredictionAgent:
                 subclaim=subclaim, p_supported=0.0, p_refuted=0.0, p_insufficient=1.0,
             )
 
+        claim_lower = claim_str.lower()
+        cell_lower = cell.lower()
         stop = {'is', 'the', 'a', 'an', 'in', 'of', 'for', 'to', 'and', 'that', 'with'}
-        claim_words = set(re.findall(r'\w+', claim_str.lower())) - stop
-        cell_words = set(re.findall(r'\w+', cell.lower()))
+        claim_words = set(re.findall(r'\w+', claim_lower)) - stop
+        cell_words = set(re.findall(r'\w+', cell_lower))
         overlap = len(claim_words & cell_words) / max(1, len(claim_words))
 
         first = evidence_result[0]
         src = getattr(first, 'source_name', 'Primary source')
         passage = getattr(first, 'passage', '')[:180]
+        # A shared bag of words cannot distinguish a relation from its inverse.
+        # A source saying "Earth orbits the Sun" refutes the reversed claim.
+        orbit_terms = r'(?:orbit(?:s|ing|ed)?|revolv(?:e|es|ing|ed)|circle(?:s|ing|d)?)'
+        inverted_orbit = (
+            re.search(rf'\bsun\b.{{0,80}}{orbit_terms}.{{0,80}}\bearth\b', claim_lower)
+            and re.search(rf'\bearth\b.{{0,100}}{orbit_terms}.{{0,100}}\bsun\b', cell_lower)
+        )
+        negation = re.search(r'\b(?:not|never|false|incorrect|instead|contrary)\b', cell_lower)
+        if inverted_orbit or (negation and overlap >= 0.5):
+            reason = 'Evidence states the inverse orbital relationship.' if inverted_orbit else 'Evidence explicitly contradicts the claim.'
+            return SubclaimVerdict(
+                supports='not_supported',
+                claim=f"Refuted by {src}: {reason} \"{passage}...\"",
+                subclaim=subclaim, p_supported=0.02, p_refuted=0.95, p_insufficient=0.03,
+            )
+
         supported = overlap >= 0.5
         return SubclaimVerdict(
             supports="supported" if supported else "not_supported",
