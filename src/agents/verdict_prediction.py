@@ -235,6 +235,13 @@ class VerdictPredictionAgent:
             )
 
         supported = overlap >= 0.5
+        if not supported:
+            # Weak overlap is uncertainty, never evidence that a claim is false.
+            return SubclaimVerdict(
+                supports='insufficient',
+                claim=f"Sources did not provide sufficient direct confirmation for '{claim_str[:60]}...'.",
+                subclaim=subclaim, p_supported=0.0, p_refuted=0.0, p_insufficient=1.0,
+            )
         return SubclaimVerdict(
             supports="supported" if supported else "not_supported",
             claim=(f"Corroborated by {src}: \"{passage}...\"" if supported
