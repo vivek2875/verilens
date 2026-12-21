@@ -12,6 +12,7 @@ pyyaml==6.0.2
 loguru==0.7.3
 tenacity==9.0.0
 beautifulsoup4==4.12.3
+ddgs>=9.0.0,<10.0.0
 transformers==4.47.1
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.5.1+cpu

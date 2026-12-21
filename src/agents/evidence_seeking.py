@@ -220,9 +220,11 @@ class EvidenceSeekingAgent:
         wiki_results = self._search_wikipedia(query)
         results.extend(wiki_results)
 
-        # Secondary: DuckDuckGo search if available
+        # Secondary: DuckDuckGo search.  This is intentionally a separate
+        # provider from Wikimedia so a transient outage there cannot make every
+        # factual claim look "unverifiable".
         try:
-            from duckduckgo_search import DDGS
+            from ddgs import DDGS
             with DDGS() as ddgs:
                 ddg_res = list(ddgs.text(query, max_results=3))
                 for item in ddg_res:
@@ -230,7 +232,7 @@ class EvidenceSeekingAgent:
                     if href and href not in results:
                         results.append(href)
         except Exception as ddg_err:
-            logger.debug(f"DDG search fallback error: {ddg_err}")
+            logger.warning(f"DDG search fallback error: {ddg_err}")
 
         return results[:self.max_results]
 
