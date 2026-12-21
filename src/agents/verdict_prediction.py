@@ -225,6 +225,22 @@ class VerdictPredictionAgent:
             re.search(rf'\bsun\b.{{0,80}}{orbit_terms}.{{0,80}}\bearth\b', claim_lower)
             and re.search(rf'\bearth\b.{{0,100}}{orbit_terms}.{{0,100}}\bsun\b', cell_lower)
         )
+        # Prefer a direct statement of the complete claim over a negation about a
+        # different attribute in the same passage.  For example, Everest is
+        # "the highest mountain above sea level" while the same source correctly
+        # says it is "not the tallest" by base-to-summit measurement.
+        normalized_claim = re.sub(r'[^a-z0-9]+', ' ', claim_lower).strip()
+        normalized_cell = re.sub(r'[^a-z0-9]+', ' ', cell_lower).strip()
+        direct_confirmation = (
+            len(normalized_claim.split()) >= 4
+            and normalized_claim in normalized_cell
+        )
+        if direct_confirmation and not inverted_orbit:
+            return SubclaimVerdict(
+                supports='supported',
+                claim=f"Corroborated by {src}: \"{passage}...\"",
+                subclaim=subclaim, p_supported=0.9, p_refuted=0.02, p_insufficient=0.08,
+            )
         negation = re.search(r'\b(?:not|never|false|incorrect|instead|contrary)\b', cell_lower)
         if inverted_orbit or (negation and overlap >= 0.5):
             reason = 'Evidence states the inverse orbital relationship.' if inverted_orbit else 'Evidence explicitly contradicts the claim.'
