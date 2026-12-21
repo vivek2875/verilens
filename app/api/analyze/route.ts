@@ -37,8 +37,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await runPipeline({ imageUrl, claim, language, type: type || 'image-text' }, undefined, req.signal);
-    const id = await saveResult({ imageUrl, claim }, sessionId, result);
-    return NextResponse.json({ id, isMock: false });
+    const record = await saveResult({ imageUrl, claim }, sessionId, result);
+    return NextResponse.json({ id: record.id, record, isMock: false });
   } catch (err) {
     // Never return mock data - surface an explicit error to the frontend
     console.error('Analysis failed:', err);

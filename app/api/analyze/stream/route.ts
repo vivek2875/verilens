@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     const started = Date.now();
     send({ event: 'started', type: type || 'image-text' });
     const result = await runPipeline({ imageUrl, claim, language, type: type || 'image-text' }, send, req.signal);
-    const id = await saveResult({ imageUrl, claim }, sessionId, result);
-    send({ event: 'done', id, label: result.label, confidence: result.confidence, elapsedMs: Date.now() - started });
+    const record = await saveResult({ imageUrl, claim }, sessionId, result);
+    send({ event: 'done', id: record.id, record, label: result.label, confidence: result.confidence, elapsedMs: Date.now() - started });
   });
 }

@@ -235,11 +235,11 @@ class EvidenceSeekingAgent:
         return results[:self.max_results]
 
     def _search_wikipedia(self, query: str) -> List[str]:
-        """Search using Wikipedia Free API"""
+        """Search Wikipedia with a REST fallback for busy Action API nodes."""
+        clean_query = query.replace(" site:wikipedia.org", "").strip()
+        headers = {"User-Agent": "VeriLens/1.0 (public fact-checking service)", "Accept": "application/json"}
+        results = []
         try:
-            # Clean up the query if it contains site:wikipedia.org from earlier versions
-            clean_query = query.replace(" site:wikipedia.org", "").strip()
-            
             url = "https://en.wikipedia.org/w/api.php"
             params = {
                 "action": "query",
@@ -248,22 +248,32 @@ class EvidenceSeekingAgent:
                 "format": "json",
                 "srlimit": 2
             }
-            headers = {
-                'User-Agent': 'ResearchTool/1.0'
-            }
-            response = requests.get(url, params=params, headers=headers)
+            response = requests.get(url, params=params, headers=headers, timeout=10)
             response.raise_for_status()
             data = response.json()
-            
-            results = []
             if "query" in data and "search" in data["query"]:
                 for item in data["query"]["search"]:
                     title = item["title"].replace(" ", "_")
                     results.append(f"https://en.wikipedia.org/wiki/{title}")
-                    
-            return results
         except Exception as e:
-            logger.error(f"Wikipedia search error: {e}")
-            return []
+            logger.warning(f"Wikipedia Action API search failed: {e}")
+
+        if len(results) < 2:
+            try:
+                response = requests.get(
+                    "https://en.wikipedia.org/w/rest.php/v1/search/page",
+                    params={"q": clean_query, "limit": 4}, headers=headers, timeout=10,
+                )
+                response.raise_for_status()
+                for item in response.json().get("pages", []):
+                    key = item.get("key") or item.get("title", "").replace(" ", "_")
+                    if key:
+                        page_url = f"https://en.wikipedia.org/wiki/{key}"
+                        if page_url not in results:
+                            results.append(page_url)
+            except Exception as e:
+                logger.error(f"Wikipedia REST search fallback failed: {e}")
+
+        return results
 
     

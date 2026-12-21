@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LiveAnalysis } from '@/components/live-analysis';
 import { useAnalysisStream } from '@/lib/use-analysis-stream';
+import { saveLocalAnalysis } from '@/lib/local-history';
 import { cn } from '@/lib/utils';
 import { FileText, ImageIcon, Loader2, X } from 'lucide-react';
 
@@ -159,6 +160,7 @@ export default function AnalyzePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'The check failed.');
+      if (data.record) saveLocalAnalysis(data.record);
       router.push(`/analysis/${data.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'The check failed.');

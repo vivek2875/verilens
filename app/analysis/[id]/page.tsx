@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { faviconUrl, formatDate, inputKind } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { AnalysisRecord } from '@/lib/types';
+import { getLocalAnalysis } from '@/lib/local-history';
 import { ArrowLeft, FileText } from 'lucide-react';
 
 const STANCE_COLOR: Record<string, string> = {
@@ -39,8 +40,13 @@ export default function AnalysisPage() {
       .then((r) => r.json())
       .then((data) => {
         if (data.error) {
-          toast.error('That check was not found.');
-          router.push('/history');
+          const cached = getLocalAnalysis(id);
+          if (cached) {
+            setAnalysis(cached);
+          } else {
+            toast.error('That check was not found.');
+            router.push('/history');
+          }
         } else {
           setAnalysis(data);
         }

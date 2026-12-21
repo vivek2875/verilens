@@ -106,9 +106,9 @@ export async function saveResult(
   input: { imageUrl: string; claim: string },
   sessionId: string,
   result: import('@/lib/validations').MLResponse
-): Promise<string> {
+): Promise<AnalysisRecord> {
   const id = crypto.randomUUID();
-  await saveAnalysis({
+  const record: AnalysisRecord = {
     id,
     sessionId,
     imageUrl: input.imageUrl,
@@ -127,6 +127,7 @@ export async function saveResult(
     verdictMode: result.verdictMode,
     labelProbs: result.labelProbs,
     debate: result.debate ?? null,
-  });
-  return id;
+  };
+  await saveAnalysis(record);
+  return record;
 }

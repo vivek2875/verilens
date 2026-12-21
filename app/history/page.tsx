@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { AnalysisRecord } from '@/lib/types';
+import { deleteLocalAnalysis, listLocalAnalyses } from '@/lib/local-history';
 import { formatDate, inputKind } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { FileText, Search, Trash2 } from 'lucide-react';
@@ -42,7 +43,12 @@ export default function HistoryPage() {
     try {
       const res = await fetch(`/api/analyses?${params}`);
       const data = await res.json();
-      setRecords(Array.isArray(data) ? data : []);
+      const remote = Array.isArray(data) ? data as AnalysisRecord[] : [];
+      const cached = listLocalAnalyses();
+      const ids = new Set(remote.map((record) => record.id));
+      setRecords([...remote, ...cached.filter((record) => !ids.has(record.id))].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ));
     } catch {
       toast.error('Could not load history.');
     } finally {
@@ -59,7 +65,8 @@ export default function HistoryPage() {
     setDeleting(id);
     try {
       const res = await fetch(`/api/analyses/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error();
+      deleteLocalAnalysis(id);
+      if (!res.ok && res.status !== 404) throw new Error();
       setRecords((prev) => prev.filter((r) => r.id !== id));
       toast.success('Deleted');
     } catch {

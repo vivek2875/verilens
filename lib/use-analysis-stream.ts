@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { postSSE } from '@/lib/sse-client';
+import { saveLocalAnalysis } from '@/lib/local-history';
 import type { DebateArgument, DebateEvidence, LabelProbs, SubclaimDebate } from '@/lib/types';
 
 export type StageKey = 'extract' | 'decompose' | 'queries' | 'evidence' | 'debate' | 'verdict';
@@ -219,7 +220,10 @@ export function useAnalysisStream() {
       abortRef.current = ctl;
       dispatch({ type: 'start', claim: payload.claim, inputType: payload.type });
       try {
-        await postSSE('/api/analyze/stream', payload, (e) => dispatch({ type: 'event', e }), ctl.signal);
+        await postSSE('/api/analyze/stream', payload, (e) => {
+          if (e.event === 'done' && e.record) saveLocalAnalysis(e.record);
+          dispatch({ type: 'event', e });
+        }, ctl.signal);
       } catch (err) {
         if (ctl.signal.aborted) return;
         dispatch({ type: 'fail', message: err instanceof Error ? err.message : 'Analysis failed' });
