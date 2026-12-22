@@ -62,14 +62,15 @@ class EvidenceSeekingAgent:
         # The agent config exposes this setting directly.  Pass it through to
         # WebScraper rather than silently using its 10-second default.
         scraper_config.setdefault('requests', {})['timeout'] = min(
-            int(self.config.get('extraction_timeout', 8)), 8
+            int(self.config.get('extraction_timeout', 5)), 5
         )
         self.scraper = WebScraper(scraper_config)
         self.credibility = CredibilityChecker(self.config.get('credibility', {}))
 
         # Configuration
-        self.max_results = min(int(self.config.get('max_search_results', 3)), 3)
-        self.max_sources_per_subclaim = min(int(self.config.get('max_sources_per_subclaim', 4)), 4)
+        self.max_results = min(int(self.config.get('max_search_results', 2)), 2)
+        self.max_sources_per_subclaim = min(int(self.config.get('max_sources_per_subclaim', 2)), 2)
+        self.search_timeout = min(int(self.config.get('search_timeout', 5)), 5)
         self.credibility_threshold = self.config.get('credibility_threshold', 'medium')
         self.max_passages = self.config.get('max_passages_per_source', 3)
         # LLM extraction costs one call per web page and rewrites the source text, which
@@ -243,7 +244,7 @@ class EvidenceSeekingAgent:
             from ddgs import DDGS
             # DDGS may otherwise wait far longer than a serverless request can
             # stay open when a provider is degraded.
-            with DDGS(timeout=min(int(self.config.get('search_timeout', 8)), 8)) as ddgs:
+            with DDGS(timeout=self.search_timeout) as ddgs:
                 ddg_res = list(ddgs.text(query, max_results=3))
                 for item in ddg_res:
                     href = item.get('href')
@@ -268,7 +269,7 @@ class EvidenceSeekingAgent:
                 "format": "json",
                 "srlimit": 2
             }
-            response = requests.get(url, params=params, headers=headers, timeout=10)
+            response = requests.get(url, params=params, headers=headers, timeout=self.search_timeout)
             response.raise_for_status()
             data = response.json()
             if "query" in data and "search" in data["query"]:
@@ -282,7 +283,7 @@ class EvidenceSeekingAgent:
             try:
                 response = requests.get(
                     "https://en.wikipedia.org/w/rest.php/v1/search/page",
-                    params={"q": clean_query, "limit": 4}, headers=headers, timeout=10,
+                    params={"q": clean_query, "limit": 4}, headers=headers, timeout=self.search_timeout,
                 )
                 response.raise_for_status()
                 for item in response.json().get("pages", []):
