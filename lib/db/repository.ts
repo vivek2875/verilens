@@ -1,5 +1,5 @@
 import { and, desc, eq, ilike } from 'drizzle-orm';
-import { db } from '@/lib/db/client';
+import { db, ensureDatabaseSchema } from '@/lib/db/client';
 import { analyses } from '@/lib/db/schema';
 import { deleteFromMemory, getAllFromMemory, getFromMemory, saveInMemory } from '@/lib/db/store';
 import type { AnalysisRecord } from '@/lib/types';
@@ -27,6 +27,7 @@ function toRecord(row: Row): AnalysisRecord {
 export async function saveAnalysis(record: AnalysisRecord): Promise<'postgres' | 'local'> {
   if (usePostgres) {
     try {
+      await ensureDatabaseSchema();
       await db.insert(analyses).values({
         ...record,
         createdAt: new Date(record.createdAt),
@@ -46,6 +47,7 @@ export async function saveAnalysis(record: AnalysisRecord): Promise<'postgres' |
 export async function getAnalysis(id: string): Promise<AnalysisRecord | null> {
   if (usePostgres) {
     try {
+      await ensureDatabaseSchema();
       const [row] = await db.select().from(analyses).where(eq(analyses.id, id));
       if (row) return toRecord(row);
     } catch (err) {
@@ -69,6 +71,7 @@ export async function listAnalyses(opts: {
   if (!usePostgres) return local;
 
   try {
+    await ensureDatabaseSchema();
     const conditions = [];
     if (sessionId) conditions.push(eq(analyses.sessionId, sessionId));
     if (search) conditions.push(ilike(analyses.claim, `%${search}%`));
@@ -94,6 +97,7 @@ export async function deleteAnalysis(id: string): Promise<void> {
   deleteFromMemory(id);
   if (usePostgres) {
     try {
+      await ensureDatabaseSchema();
       await db.delete(analyses).where(eq(analyses.id, id));
     } catch (err) {
       console.error('[storage] Postgres delete failed:', err);
