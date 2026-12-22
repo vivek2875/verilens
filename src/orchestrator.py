@@ -328,12 +328,15 @@ class FactCheckingOrchestrator:
             label = 'Misleading' if any_supported and len(subclaim_verdicts) > 1 else 'False'
             confidence = p_r
         else:
-            label, confidence = 'Unverifiable', p_n if probs else 0.5
+            # Insufficient evidence is an abstention, not a 100% factual confidence.
+            label, confidence = 'Unverifiable', 0.0
 
         # Explanation: judge reasoning per subclaim
         expl = verdict_data.get('explanation') or (
             f"Multi-agent verification analyzed the statement against {len(evidence_list)} sources. Verdict: {label}."
         )
+        if label == 'Unverifiable':
+            expl = "Insufficient evidence to verify the claim. " + expl
 
         debate_out = [
             {

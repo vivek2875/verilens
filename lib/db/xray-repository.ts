@@ -6,8 +6,9 @@ import { xrays } from '@/lib/db/schema';
 import type { XRayRecord, XRayResult } from '@/lib/validations';
 
 /**
- * Article X-Ray storage: Postgres when DATABASE_URL is set, with data/xrays.json as a
- * fallback so a finished scan is never lost if the database is unreachable.
+ * Article X-Ray storage uses Postgres in production. Serverless local files are
+ * not durable, so a failed production write must fail visibly rather than return
+ * a report id that cannot later be read.
  */
 const usePostgres = Boolean(process.env.DATABASE_URL);
 const FILE = path.join(process.cwd(), 'data', 'xrays.json');
@@ -54,9 +55,11 @@ export async function saveXRay(result: XRayResult, sessionId: string): Promise<s
       await db.insert(xrays).values({ ...record, createdAt: new Date(record.createdAt) });
       return record.id;
     } catch (err) {
-      console.error('[xray storage] Postgres insert failed, saving locally instead:', err);
+      console.error('[xray storage] Postgres insert failed:', err);
+      throw new Error('Could not save this X-Ray report to durable storage. Please retry.');
     }
   }
+  if (process.env.VERCEL) throw new Error('Durable database storage is not configured.');
   writeLocal([record, ...readLocal()]);
   return record.id;
 }
@@ -68,8 +71,10 @@ export async function getXRay(id: string): Promise<XRayRecord | null> {
       if (row) return toRecord(row);
     } catch (err) {
       console.error('[xray storage] Postgres read failed:', err);
+      throw new Error('Could not read this X-Ray report from durable storage.');
     }
   }
+  if (process.env.VERCEL) return null;
   return readLocal().find((r) => r.id === id) ?? null;
 }
 

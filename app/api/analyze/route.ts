@@ -3,7 +3,7 @@ import { analyzeInputSchema } from '@/lib/validations';
 import { getOrCreateSessionId } from '@/lib/session';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { saveResult } from '@/lib/db/repository';
-import { runPipeline } from '@/lib/ml-runner';
+import { MLServiceError, runPipeline } from '@/lib/ml-runner';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
     // Never return mock data - surface an explicit error to the frontend
     console.error('Analysis failed:', err);
     const msg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: `ML Model Error: ${msg}` }, { status: 502 });
+    const status = err instanceof MLServiceError && (err.status === 503 || err.status === 504) ? 503 : 502;
+    return NextResponse.json({ error: msg, retryable: err instanceof MLServiceError ? err.retryable : false }, { status });
   }
 }

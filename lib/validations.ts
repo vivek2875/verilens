@@ -38,6 +38,7 @@ export const mlResponseSchema = z.object({
     .object({ supported: z.number(), refuted: z.number(), insufficient: z.number() })
     .optional(),
   debate: z.array(z.any()).nullable().optional(),
+  visualAlignment: z.enum(['Strong Match', 'Partial Match', 'Weak Match', 'Not assessed']).optional(),
 });
 
 export type MLResponse = z.infer<typeof mlResponseSchema>;
@@ -68,6 +69,9 @@ export const xrayClaimSchema = z.object({
   explanation: z.string().optional(),
   method: z.string().optional(),
   debate: z.any().nullable().optional(),
+  status: z.enum(['queued', 'searching', 'debating', 'done', 'error']).optional(),
+  warnings: z.array(z.string()).optional(),
+  failedRounds: z.array(z.number()).optional(),
   sources: z.array(z.object({ title: z.string(), url: z.string() })).optional(),
 });
 

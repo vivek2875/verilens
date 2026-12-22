@@ -1,14 +1,15 @@
 import { cn } from '@/lib/utils';
+import { EVALUATION } from '@/lib/evaluation-metrics';
 
 const CONFIGS = [
   { name: 'Text only', f1: 76.2, acc: 74.5 },
   { name: 'Image only', f1: 72.4, acc: 70.8 },
-  { name: 'Image + text', f1: 88.05, acc: 86.0, ours: true },
+  { name: 'Image + text', f1: EVALUATION.f1 * 100, acc: EVALUATION.accuracy * 100, ours: true },
 ];
 
 const MIN = 60; // bars start at 60% so differences are visible
 
-/** Validation F1 and test accuracy for each input configuration. */
+/** Held-out test metrics. Experimental comparison values are shown separately. */
 export function MetricsChart() {
   return (
     <div className="space-y-6">

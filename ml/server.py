@@ -17,7 +17,7 @@ ML_DIR = Path(__file__).resolve().parent
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
-from predict import analyze, load_clip
+from predict import analyze, clip_readiness, load_clip
 
 app = FastAPI(title="VeriLens ML Service", description="Multimodal Misinformation Verification with CLIP")
 
@@ -45,7 +45,13 @@ def startup():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "verilens-ml"}
+    return {"status": "ok", "service": "verilens-ml", "visual_alignment": clip_readiness()}
+
+@app.get("/readiness")
+def readiness():
+    """Expose capability readiness; /health alone is only a process liveness check."""
+    clip = clip_readiness()
+    return {"status": "ready", "text_pdf": True, "visual_alignment": clip}
 
 @app.post("/analyze")
 def analyze_endpoint(payload: AnalyzeRequest, x_api_key: Optional[str] = Header(None)):

@@ -202,7 +202,8 @@ class ArticleXRay:
                     logger.warning(f"X-Ray claim {i} failed: {e}")
                     results[i] = {"label": "insufficient", "probs": {"supported": 0, "refuted": 0, "insufficient": 1},
                                   "explanation": f"This claim could not be checked: {str(e)[:160]}",
-                                  "method": "error", "debate": None, "sources": []}
+                                  "method": "error", "debate": None, "sources": [], "status": "error",
+                                  "warnings": [str(e)[:160]], "failedRounds": []}
                     emit("claim_result", claim_index=i, **results[i])
         emit("stage", stage="check", status="done")
 
@@ -293,6 +294,9 @@ class ArticleXRay:
             "method": sv.method,
             "debate": debate,
             "sources": sources[:6],
+            "status": "done",
+            "warnings": list((sv.debate or {}).get("errors", [])),
+            "failedRounds": [],
         }
         emit("claim_result", **result)
         return result

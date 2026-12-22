@@ -127,6 +127,7 @@ class VerdictPredictionAgent:
             metadata={
                 'llm_calls': sum((sv.debate or {}).get('llm_calls', 0) for sv in subclaim_verdicts),
                 'abstained_subclaims': sum(sv.supports == 'insufficient' for sv in subclaim_verdicts),
+                'partial_debates': sum(bool((sv.debate or {}).get('errors')) for sv in subclaim_verdicts),
             },
         )
         logger.info(f"Verdict: {final_verdict} probs={probs} mode={result.mode}")
@@ -168,11 +169,17 @@ class VerdictPredictionAgent:
             try:
                 prompt = self.prompt_template.format(claim=str(subclaim), cell=cell)
                 data = parse_json_response(self.llm.generate(prompt=prompt))
-                label = 'supported' if str(data.get('label', '')).lower() == 'supported' else 'not_supported'
+                raw_label = str(data.get('label', '')).lower()
+                label = raw_label if raw_label in {'supported', 'not_supported', 'insufficient'} else 'insufficient'
                 try:
                     conf = min(1.0, max(0.0, float(data.get('confidence', 0.5))))
                 except (TypeError, ValueError):
                     conf = 0.5
+                if label == 'insufficient':
+                    return SubclaimVerdict(
+                        supports='insufficient', claim=data.get('explanation', 'Insufficient evidence.'), subclaim=subclaim,
+                        p_supported=0.0, p_refuted=0.0, p_insufficient=1.0, method='single',
+                    )
                 p_sup = conf if label == 'supported' else 1.0 - conf
                 return SubclaimVerdict(
                     supports=label,

@@ -153,7 +153,7 @@ def test_non_verifiable_input_is_unverifiable_not_false():
     out = orch.verify_text("Rohit Sharma is the best player of all time in cricket.")
 
     assert out["label"] == "Unverifiable"
-    assert out["confidence"] == 1.0
+    assert out["confidence"] == 0.0
     assert out["verdictMode"] == "input-validation"
 
 

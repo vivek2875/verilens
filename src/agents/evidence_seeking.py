@@ -61,16 +61,16 @@ class EvidenceSeekingAgent:
         scraper_config = self.config.get('scraping', {}).copy()
         # The agent config exposes this setting directly.  Pass it through to
         # WebScraper rather than silently using its 10-second default.
-        scraper_config.setdefault('requests', {})['timeout'] = min(
-            int(self.config.get('extraction_timeout', 5)), 5
-        )
+        scraper_config.setdefault('requests', {})['timeout'] = int(self.config.get('extraction_timeout', 8))
         self.scraper = WebScraper(scraper_config)
         self.credibility = CredibilityChecker(self.config.get('credibility', {}))
 
         # Configuration
-        self.max_results = min(int(self.config.get('max_search_results', 2)), 2)
-        self.max_sources_per_subclaim = min(int(self.config.get('max_sources_per_subclaim', 2)), 2)
-        self.search_timeout = min(int(self.config.get('search_timeout', 5)), 5)
+        self.max_results = max(1, int(self.config.get('max_search_results', 5)))
+        self.max_sources_per_subclaim = max(1, int(self.config.get('max_sources_per_subclaim', 4)))
+        self.max_retrieval_attempts = max(self.max_sources_per_subclaim, int(self.config.get('max_retrieval_attempts', 9)))
+        self.search_timeout = max(1, int(self.config.get('search_timeout', 8)))
+        self.min_relevance_score = float(self.config.get('min_relevance_score', 0.18))
         self.credibility_threshold = self.config.get('credibility_threshold', 'medium')
         self.max_passages = self.config.get('max_passages_per_source', 3)
         # LLM extraction costs one call per web page and rewrites the source text, which
@@ -107,18 +107,25 @@ class EvidenceSeekingAgent:
         evidence_id_counter = 0
         for qi, qr in enumerate(query_results):
             evidence_list = []
-            processed_sources = 0
+            accepted_sources = 0
+            attempted_urls = 0
+            seen_urls, seen_passages = set(), set()
             for query in qr.queries:
-                if processed_sources >= self.max_sources_per_subclaim:
+                if accepted_sources >= self.max_sources_per_subclaim or attempted_urls >= self.max_retrieval_attempts:
                     break
                 # Stage 1: Search
                 emit("search", subclaim_index=qi, query=query)
                 search_results = self._search_web(query, "HoVER")
 
                 # Stage 2 & 3: Check credibility and extract content
-                for url in search_results[:self.max_results]:
-                    if processed_sources >= self.max_sources_per_subclaim:
+                for url in search_results:
+                    if accepted_sources >= self.max_sources_per_subclaim or attempted_urls >= self.max_retrieval_attempts:
                         break
+                    normalized_url = url.split('#', 1)[0].rstrip('/')
+                    if not normalized_url or normalized_url in seen_urls:
+                        continue
+                    seen_urls.add(normalized_url)
+                    attempted_urls += 1
                     try:
 
                         # Content extraction
@@ -143,12 +150,21 @@ class EvidenceSeekingAgent:
                         if not passages and full_text:
                             passages = self._best_passages(full_text, query, qr.subclaim_text or '')
 
-                        # Count completed retrievals, including pages that did
-                        # not yield a quote. This bounds slow public crawling.
-                        processed_sources += 1
-
                         cred_score = self.credibility.assess(url)
+                        relevant = []
                         for passage in passages:
+                            score = self._relevance_score(passage, qr.subclaim_text or query)
+                            key = re.sub(r'\W+', ' ', passage.lower()).strip()[:300]
+                            if score >= self.min_relevance_score and key not in seen_passages:
+                                seen_passages.add(key)
+                                relevant.append(passage)
+                        # A source only consumes a useful-source slot when it yields
+                        # at least one claim-relevant passage. Failed/irrelevant pages
+                        # leave room for alternate queries and providers.
+                        if not relevant:
+                            continue
+                        accepted_sources += 1
+                        for passage in relevant:
                             evidence = Evidence(
                                 source_url=url,
                                 source_name=content.title or url,
@@ -174,6 +190,22 @@ class EvidenceSeekingAgent:
             ))
 
         return results
+
+    def _relevance_score(self, passage: str, subclaim: str) -> float:
+        """Lightweight semantic proxy: token overlap plus ordered key-phrase match.
+
+        It rejects topical collisions such as atomic "orbitals" for an astronomy
+        claim before evidence reaches the debate agents. It is deliberately not a
+        truth classifier.
+        """
+        def terms(value: str) -> set:
+            return {w[:6] if len(w) > 6 else w for w in re.findall(r"[a-z0-9]+", value.lower()) if w not in self._STOP and len(w) > 2}
+        claim_terms, passage_terms = terms(subclaim), terms(passage)
+        if not claim_terms or not passage_terms:
+            return 0.0
+        overlap = len(claim_terms & passage_terms) / len(claim_terms)
+        phrase = " ".join(re.findall(r"[a-z0-9]+", subclaim.lower()))
+        return min(1.0, overlap + (0.20 if phrase and phrase in " ".join(re.findall(r"[a-z0-9]+", passage.lower())) else 0.0))
 
     _STOP = {
         'is', 'the', 'a', 'an', 'in', 'of', 'for', 'to', 'and', 'what', 'who', 'did', 'was', 'does',
@@ -233,26 +265,23 @@ class EvidenceSeekingAgent:
         Search Wikipedia and web search sources for a query.
         """
         results = []
-        # Primary: Wikipedia search
-        wiki_results = self._search_wikipedia(query)
-        results.extend(wiki_results)
-
-        # Secondary: DuckDuckGo search.  This is intentionally a separate
-        # provider from Wikimedia so a transient outage there cannot make every
-        # factual claim look "unverifiable".
+        # Search the wider web first; encyclopedia hits remain a useful diverse
+        # supplement rather than monopolising the limited result budget.
         try:
             from ddgs import DDGS
             # DDGS may otherwise wait far longer than a serverless request can
             # stay open when a provider is degraded.
             with DDGS(timeout=self.search_timeout) as ddgs:
-                ddg_res = list(ddgs.text(query, max_results=3))
+                ddg_res = list(ddgs.text(query, max_results=self.max_results))
                 for item in ddg_res:
                     href = item.get('href')
                     if href and href not in results:
                         results.append(href)
         except Exception as ddg_err:
             logger.warning(f"DDG search fallback error: {ddg_err}")
-
+        for url in self._search_wikipedia(query):
+            if url not in results:
+                results.append(url)
         return results[:self.max_results]
 
     def _search_wikipedia(self, query: str) -> List[str]:
@@ -267,7 +296,7 @@ class EvidenceSeekingAgent:
                 "list": "search",
                 "srsearch": clean_query,
                 "format": "json",
-                "srlimit": 2
+                "srlimit": self.max_results
             }
             response = requests.get(url, params=params, headers=headers, timeout=self.search_timeout)
             response.raise_for_status()
@@ -279,11 +308,11 @@ class EvidenceSeekingAgent:
         except Exception as e:
             logger.warning(f"Wikipedia Action API search failed: {e}")
 
-        if len(results) < 2:
+        if len(results) < self.max_results:
             try:
                 response = requests.get(
                     "https://en.wikipedia.org/w/rest.php/v1/search/page",
-                    params={"q": clean_query, "limit": 4}, headers=headers, timeout=self.search_timeout,
+                    params={"q": clean_query, "limit": self.max_results}, headers=headers, timeout=self.search_timeout,
                 )
                 response.raise_for_status()
                 for item in response.json().get("pages", []):

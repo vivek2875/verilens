@@ -96,17 +96,17 @@ export default function AnalysisPage() {
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <VerdictBadge verdict={analysis.label} size="lg" className="text-foreground" />
-          <span>{Math.round(analysis.confidence * 100)}% confidence</span>
+          <span>{analysis.label === 'Unverifiable' ? 'Insufficient evidence' : `${Math.round(analysis.confidence * 100)}% verdict confidence`}</span>
           <span>{formatDate(analysis.createdAt)}</span>
         </div>
       </header>
 
       {isImage && (
-        <div className="grid grid-cols-3 gap-6 border-y py-6">
-          <Stat label="Image matches claim" value={analysis.clipScore} />
+        <div className="grid grid-cols-2 gap-6 border-y py-6">
           <Stat label="Evidence support" value={analysis.evidenceScore} />
           <Stat label="Source credibility" value={analysis.credibilityScore} />
         </div>
+        <p className="mt-3 text-sm text-muted-foreground">Visual alignment was not assessed. The verdict is based on retrieved evidence for the accompanying claim.</p>
       )}
 
       {analysis.explanation && <p className="max-w-[68ch] text-lg leading-relaxed text-foreground/85">{analysis.explanation}</p>}

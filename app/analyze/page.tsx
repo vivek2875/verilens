@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { FileText, ImageIcon, Loader2, X } from 'lucide-react';
 
 type Mode = 'text' | 'pdf' | 'image-text';
+type AnalyzePayload = { imageUrl: string; claim: string; language: string; type: Mode };
 
 const MODES: { value: Mode; label: string }[] = [
   { value: 'text', label: 'Text' },
@@ -110,6 +111,7 @@ export default function AnalyzePage() {
   const [mode, setMode] = useState<Mode>('text');
   const [language, setLanguage] = useState('auto');
   const [loading, setLoading] = useState(false);
+  const [retryImage, setRetryImage] = useState<AnalyzePayload | null>(null);
 
   const [text, setText] = useState('');
   const [pdf, setPdf] = useState({ data: '', name: '', url: '', claim: '' });
@@ -124,9 +126,28 @@ export default function AnalyzePage() {
   const pdfSource = useLink ? pdf.url.trim() : pdf.data;
   const imageSource = useLink ? image.url.trim() : image.data;
 
+  async function submitImage(payload: AnalyzePayload) {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'The check failed.');
+      setRetryImage(null);
+      if (data.record) saveLocalAnalysis(data.record);
+      router.push(`/analysis/${data.id}`);
+    } catch (err) {
+      setRetryImage(payload);
+      toast.error(err instanceof Error ? err.message : 'The check failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    let payload: { imageUrl: string; claim: string; language: string; type: Mode };
+    let payload: AnalyzePayload;
     if (mode === 'text') {
       if (!text.trim()) return toast.error('Enter a claim to check.');
       payload = { imageUrl: 'text-only', claim: text.trim(), language, type: 'text' };
@@ -151,22 +172,7 @@ export default function AnalyzePage() {
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'The check failed.');
-      if (data.record) saveLocalAnalysis(data.record);
-      router.push(`/analysis/${data.id}`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'The check failed.');
-    } finally {
-      setLoading(false);
-    }
+    await submitImage(payload);
   }
 
   if (live.state.status !== 'idle') {
@@ -305,6 +311,12 @@ export default function AnalyzePage() {
             )}
           </Button>
         </div>
+        {retryImage && mode === 'image-text' && (
+          <div className="flex items-center justify-end gap-3 text-sm text-muted-foreground">
+            <span>The service may have been waking up.</span>
+            <Button type="button" variant="outline" onClick={() => void submitImage(retryImage)} disabled={loading}>Retry image check</Button>
+          </div>
+        )}
       </form>
     </div>
   );

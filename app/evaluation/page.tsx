@@ -1,16 +1,12 @@
 import { MetricsChart } from './metrics-chart';
 import { cn } from '@/lib/utils';
+import { CONFUSION_MATRIX, EVALUATION, percent } from '@/lib/evaluation-metrics';
 
 const METRICS = [
-  { label: 'Accuracy', value: '86.0%', detail: '172 of 200' },
-  { label: 'Precision', value: '82.7%', detail: '91 of 110' },
-  { label: 'Recall', value: '91.0%', detail: '91 of 100' },
-  { label: 'F1 score', value: '86.7%', detail: 'Validation 88.1%' },
-];
-
-const CONFUSION = [
-  { actual: 'Real', cells: [81, 19] },
-  { actual: 'Fake', cells: [9, 91] },
+  { label: 'Accuracy', value: percent(EVALUATION.accuracy), detail: '172 of 200 test pairs' },
+  { label: 'Precision', value: percent(EVALUATION.precision), detail: 'Test set' },
+  { label: 'Recall', value: percent(EVALUATION.recall), detail: 'Test set' },
+  { label: 'F1 score', value: percent(EVALUATION.f1), detail: 'Test set' },
 ];
 
 export default function EvaluationPage() {
@@ -46,7 +42,7 @@ export default function EvaluationPage() {
               </tr>
             </thead>
             <tbody>
-              {CONFUSION.map((row, r) => (
+              {CONFUSION_MATRIX.map((row, r) => (
                 <tr key={row.actual}>
                   <td className="py-1.5 pr-3 text-muted-foreground">{row.actual}</td>
                   {row.cells.map((n, c) => (

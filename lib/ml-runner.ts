@@ -18,6 +18,13 @@ const PIPELINE_TIMEOUT_MS = Number(process.env.ML_TIMEOUT_MS ?? 10 * 60 * 1000);
 // another environment (for example, a staging or self-hosted ML service).
 const DEFAULT_ML_API_URL = 'https://verilens-ml.onrender.com';
 
+export class MLServiceError extends Error {
+  constructor(message: string, public readonly status: number, public readonly retryable = false) {
+    super(message);
+    this.name = 'MLServiceError';
+  }
+}
+
 /**
  * Runs the ML pipeline and resolves with its result, calling `onEvent` for each
  * progress event as it happens.
@@ -91,7 +98,16 @@ async function runViaService(
   const timer = setTimeout(() => ctl.abort(new Error('Analysis timed out.')), PIPELINE_TIMEOUT_MS);
   signal?.addEventListener('abort', () => ctl.abort(signal.reason));
   try {
-    return await readServiceStream(apiUrl, input, onEvent, ctl.signal);
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        return await readServiceStream(apiUrl, input, onEvent, ctl.signal);
+      } catch (err) {
+        lastError = err;
+        if (!(err instanceof MLServiceError) || !err.retryable || attempt === 1) throw err;
+      }
+    }
+    throw lastError;
   } finally {
     clearTimeout(timer);
   }
@@ -110,7 +126,15 @@ async function readServiceStream(
     signal,
   });
   if (!res.ok || !res.body) {
-    throw new Error(`ML service returned ${res.status}: ${await res.text().catch(() => '')}`);
+    const detail = await res.text().catch(() => '');
+    const retryable = res.status === 502 || res.status === 503 || res.status === 504;
+    throw new MLServiceError(
+      retryable
+        ? 'The analysis service is waking up or temporarily unavailable. Please retry in a moment.'
+        : `ML service returned ${res.status}: ${detail.slice(0, 300)}`,
+      res.status,
+      retryable
+    );
   }
 
   let result: unknown = null;
@@ -130,8 +154,8 @@ async function readServiceStream(
   }
   parse('', true);
 
-  if (failure) throw new Error(failure);
-  if (!result) throw new Error('ML service ended without a result.');
+  if (failure) throw new MLServiceError(`Analysis service error: ${failure}`, 502, true);
+  if (!result) throw new MLServiceError('The analysis service ended without a result. Please retry.', 502, true);
   return result;
 }
 

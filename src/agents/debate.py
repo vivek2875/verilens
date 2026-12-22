@@ -149,6 +149,7 @@ class DebateAgent:
         self.max_evidence = int(cfg.get("max_evidence", 8))
         self.abstain_threshold = float(cfg.get("abstain_threshold", 0.5))
         self.max_passage_chars = int(cfg.get("max_passage_chars", 600))
+        self.json_retries = max(0, int(cfg.get("json_retries", 1)))
 
     # ------------------------------------------------------------------ public
 
@@ -200,6 +201,11 @@ class DebateAgent:
             arguments.extend(round_args[r] for r in ("defender", "prosecutor") if r in round_args)
             if not arguments:
                 raise RuntimeError(f"Debate could not start ({'; '.join(errors)})")
+            if len(round_args) == 1:
+                missing = next(role for role in ("defender", "prosecutor") if role not in round_args)
+                warning = f"Partial debate: {missing} did not return a valid response in round {rnd}."
+                errors.append(warning)
+                emit("notice", level="warning", subclaim_index=subclaim_index, message=warning)
 
         calls += 1
         emit("judging", subclaim_index=subclaim_index)
@@ -243,7 +249,7 @@ class DebateAgent:
             transcript=transcript or "(no arguments yet; this is the opening round)",
             round=rnd,
         )
-        data = parse_json_response(self.llm.generate(prompt=prompt))
+        data = self._json_response(prompt, ("argument",))
         citations = []
         for c in data.get("citations") or []:
             if not isinstance(c, dict):
@@ -267,7 +273,7 @@ class DebateAgent:
             evidence=ev_text,
             transcript=self._format_transcript(arguments, show_grounding=True) or "(both sides failed to argue)",
         )
-        data = parse_json_response(self.llm.generate(prompt=prompt))
+        data = self._json_response(prompt, ("p_supported", "p_refuted", "p_insufficient"))
         ps = _as_prob(data.get("p_supported"))
         pr = _as_prob(data.get("p_refuted"))
         pn = _as_prob(data.get("p_insufficient"))
@@ -287,6 +293,25 @@ class DebateAgent:
             decisive_evidence=[str(x).upper() for x in (data.get("decisive_evidence") or [])],
             reasoning=str(data.get("reasoning", "")).strip(),
         )
+
+    def _json_response(self, prompt: str, required: tuple) -> Dict[str, Any]:
+        """Parse and validate an LLM JSON response, with one bounded repair retry."""
+        last_error = None
+        for attempt in range(self.json_retries + 1):
+            instruction = "\nReturn only one valid JSON object; no markdown or commentary."
+            if attempt:
+                instruction += " Your previous response was malformed. Include all required fields: " + ", ".join(required) + "."
+            try:
+                data = parse_json_response(self.llm.generate(prompt=prompt + instruction))
+                if not isinstance(data, dict):
+                    raise ValueError("response is not a JSON object")
+                missing = [key for key in required if key not in data]
+                if missing:
+                    raise ValueError("missing JSON fields: " + ", ".join(missing))
+                return data
+            except Exception as exc:
+                last_error = exc
+        raise ValueError(f"invalid structured LLM response after {self.json_retries + 1} attempt(s): {last_error}")
 
     def _decide(self, judge: JudgeDecision):
         scores = {

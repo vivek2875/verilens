@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 _clip_model = None
 _clip_processor = None
 _clip_device = "cpu"
+_clip_error = None
 _orchestrator = None
 _pdf_extractor = None
 
@@ -41,14 +42,32 @@ def get_pdf_extractor():
     return _pdf_extractor
 
 def load_clip():
-    global _clip_model, _clip_processor, _clip_device
+    global _clip_model, _clip_processor, _clip_device, _clip_error
     if _clip_model is None:
-        import torch
-        from transformers import CLIPProcessor, CLIPModel
-        _clip_device = "cuda" if torch.cuda.is_available() else "cpu"
-        _clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(_clip_device)
-        _clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
+        # ViT-B/32 exceeds the memory of Render's free instance and caused the
+        # worker to be killed during a user's request. Keep it opt-in for a
+        # provisioned instance; factual verification never depends on it.
+        if os.getenv("ENABLE_CLIP", "").lower() not in {"1", "true", "yes"}:
+            _clip_error = "Visual alignment is disabled on this deployment."
+            raise RuntimeError(_clip_error)
+        try:
+            import torch
+            from transformers import CLIPProcessor, CLIPModel
+            _clip_device = "cuda" if torch.cuda.is_available() else "cpu"
+            _clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").to(_clip_device)
+            _clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
+        except Exception as exc:
+            _clip_error = str(exc)
+            raise
     return _clip_model, _clip_processor, _clip_device
+
+
+def clip_readiness():
+    return {
+        "enabled": os.getenv("ENABLE_CLIP", "").lower() in {"1", "true", "yes"},
+        "ready": _clip_model is not None and _clip_processor is not None,
+        "error": _clip_error,
+    }
 
 def fetch_image(image_input):
     from PIL import Image, ImageFile
@@ -170,53 +189,18 @@ def analyze(image_url: str, claim: str, language: str = "auto", input_type: str 
         result["explanation"] = prefix + result.get("explanation", "")
         return result
 
-    # 3. MULTIMODAL IMAGE + TEXT PATH: CLIP visual/text alignment
+    # 3. IMAGE + TEXT PATH. A caption/image similarity score is not factual
+    # verification. Verify the associated claim against web evidence first.
     start_time = time.time()
-    img = fetch_image(image_url)
-
-    _, _, clip_score = get_embeddings(img, claim)
-
-    # CLIP measures visual/caption alignment.  It cannot establish that a
-    # real-world assertion is false, so a weak match must remain inconclusive
-    # rather than being presented as a confident false verdict.
-    if clip_score >= 0.65:
-        label = "True"
-        confidence = round(max(0.70, min(0.92, clip_score)), 2)
-        explanation = (
-            f"Visual features directly corroborate the stated claim with strong multimodal consistency (CLIP match: {clip_score:.0%}). "
-            f"The image content authenticates the core statement."
-        )
-    elif 0.46 <= clip_score < 0.65:
-        label = "Misleading"
-        confidence = round(max(0.58, min(0.80, clip_score)), 2)
-        explanation = (
-            f"The image and claim exhibit only partial or generic semantic alignment (CLIP match: {clip_score:.0%}). "
-            f"Borderline consistency indicates potential out-of-context media usage or loose captioning."
-        )
-    else:
-        label = "Unverifiable"
-        confidence = round(max(0.50, min(0.75, 1.0 - clip_score)), 2)
-        explanation = (
-            f"The image does not provide a strong enough visual match for the stated claim (CLIP match: {clip_score:.0%}). "
-            "This result is inconclusive; it is not evidence that the claim is false."
-        )
-
-    latency_ms = int((time.time() - start_time) * 1000)
-
-    # Image mode runs no evidence retrieval, so it reports no evidence sources.
-    evidence = []
-
-    return {
-        "label": label,
-        "confidence": confidence,
-        "clipScore": round(float(clip_score), 2),
-        "evidenceScore": round(float(clip_score), 2),
-        "credibilityScore": 0.88,
-        "explanation": explanation,
-        "language": language if language != "auto" else "en",
-        "latencyMs": latency_ms,
-        "evidence": evidence,
-    }
+    factual = get_orchestrator().verify_text(claim=claim, language=language, on_event=on_event)
+    factual["clipScore"] = 0.0
+    factual["visualAlignment"] = "Not assessed"
+    factual["explanation"] = (
+        "Factual verdict is based on retrieved web evidence. Visual alignment was not assessed on the free production instance. "
+        + factual.get("explanation", "")
+    )
+    factual["latencyMs"] = int((time.time() - start_time) * 1000)
+    return factual
 
 if __name__ == "__main__":
     try:
