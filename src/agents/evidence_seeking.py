@@ -58,11 +58,18 @@ class EvidenceSeekingAgent:
         self.config = config or {}
 
         # Initialize components
-        self.scraper = WebScraper(self.config.get('scraping', {}))
+        scraper_config = self.config.get('scraping', {}).copy()
+        # The agent config exposes this setting directly.  Pass it through to
+        # WebScraper rather than silently using its 10-second default.
+        scraper_config.setdefault('requests', {})['timeout'] = min(
+            int(self.config.get('extraction_timeout', 8)), 8
+        )
+        self.scraper = WebScraper(scraper_config)
         self.credibility = CredibilityChecker(self.config.get('credibility', {}))
 
         # Configuration
-        self.max_results = self.config.get('max_search_results', 10)
+        self.max_results = min(int(self.config.get('max_search_results', 3)), 3)
+        self.max_sources_per_subclaim = min(int(self.config.get('max_sources_per_subclaim', 4)), 4)
         self.credibility_threshold = self.config.get('credibility_threshold', 'medium')
         self.max_passages = self.config.get('max_passages_per_source', 3)
         # LLM extraction costs one call per web page and rewrites the source text, which
@@ -99,13 +106,18 @@ class EvidenceSeekingAgent:
         evidence_id_counter = 0
         for qi, qr in enumerate(query_results):
             evidence_list = []
+            processed_sources = 0
             for query in qr.queries:
+                if processed_sources >= self.max_sources_per_subclaim:
+                    break
                 # Stage 1: Search
                 emit("search", subclaim_index=qi, query=query)
                 search_results = self._search_web(query, "HoVER")
 
                 # Stage 2 & 3: Check credibility and extract content
                 for url in search_results[:self.max_results]:
+                    if processed_sources >= self.max_sources_per_subclaim:
+                        break
                     try:
 
                         # Content extraction
@@ -129,6 +141,10 @@ class EvidenceSeekingAgent:
                         # 2. Keyword extraction: the source's own best-matching sentences
                         if not passages and full_text:
                             passages = self._best_passages(full_text, query, qr.subclaim_text or '')
+
+                        # Count completed retrievals, including pages that did
+                        # not yield a quote. This bounds slow public crawling.
+                        processed_sources += 1
 
                         cred_score = self.credibility.assess(url)
                         for passage in passages:
@@ -225,7 +241,9 @@ class EvidenceSeekingAgent:
         # factual claim look "unverifiable".
         try:
             from ddgs import DDGS
-            with DDGS() as ddgs:
+            # DDGS may otherwise wait far longer than a serverless request can
+            # stay open when a provider is degraded.
+            with DDGS(timeout=min(int(self.config.get('search_timeout', 8)), 8)) as ddgs:
                 ddg_res = list(ddgs.text(query, max_results=3))
                 for item in ddg_res:
                     href = item.get('href')

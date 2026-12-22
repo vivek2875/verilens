@@ -18,8 +18,12 @@ query_generation:
 # Evidence Seeking Agent Settings
 evidence_seeking:
   # Stage 1: Search
-  max_search_results: 10
-  search_timeout: 30  # seconds
+  # Keep a public request comfortably below serverless connection limits. A few
+  # high-quality, directly retrieved sources are more useful than scraping a
+  # large number of slow/unreachable pages.
+  max_search_results: 3
+  max_sources_per_subclaim: 4
+  search_timeout: 8  # seconds
   enable_safe_search: true
 
   # Stage 2: Credibility Check
@@ -29,7 +33,7 @@ evidence_seeking:
 
   # Stage 3: Content Extraction
   max_content_length: 5000  # characters per source
-  extraction_timeout: 15  # seconds
+  extraction_timeout: 6  # seconds
   enable_full_page_render: false  # Set to true if using Selenium
   min_passage_length: 50
   max_passages_per_source: 3
