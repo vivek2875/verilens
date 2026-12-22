@@ -14,17 +14,12 @@ if os.name == "nt":
 else:
     os.environ.setdefault("HF_HOME", str(Path.home() / ".cache" / "huggingface"))
 
-ARTIFACTS_DIR = Path(__file__).resolve().parent / "clip_artifacts"
-MODEL_PATH = ARTIFACTS_DIR / "classifier.joblib"
-CONFIG_PATH = ARTIFACTS_DIR / "config.json"
-
 # Ensure project root is in sys.path for importing src modules
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 # Lazy-loaded globals
-_classifier = None
 _clip_model = None
 _clip_processor = None
 _clip_device = "cpu"
@@ -44,15 +39,6 @@ def get_pdf_extractor():
         from src.utils.pdf_extractor import PDFExtractor
         _pdf_extractor = PDFExtractor()
     return _pdf_extractor
-
-def load_classifier():
-    global _classifier
-    if _classifier is None:
-        import joblib
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(f"Classifier not found at {MODEL_PATH}")
-        _classifier = joblib.load(str(MODEL_PATH))
-    return _classifier
 
 def load_clip():
     global _clip_model, _clip_processor, _clip_device
@@ -184,48 +170,36 @@ def analyze(image_url: str, claim: str, language: str = "auto", input_type: str 
         result["explanation"] = prefix + result.get("explanation", "")
         return result
 
-    # 3. MULTIMODAL IMAGE + TEXT PATH: CLIP + Logistic Regression
+    # 3. MULTIMODAL IMAGE + TEXT PATH: CLIP visual/text alignment
     start_time = time.time()
-    clf = load_classifier()
     img = fetch_image(image_url)
 
-    img_emb, txt_emb, clip_score = get_embeddings(img, claim)
-    features = np.concatenate([img_emb, txt_emb]).reshape(1, -1)
+    _, _, clip_score = get_embeddings(img, claim)
 
-    # Run trained logistic regression
-    probs = clf.predict_proba(features)[0]
-    p_real = float(probs[0])
-    p_fake = float(probs[1]) if len(probs) > 1 else (1.0 - p_real)
-
-    # Multimodal decision fusion:
-    # 1. High CLIP score (>= 0.65): Strong direct visual-text match (e.g. dogs playing in park) -> REAL
-    # 2. Moderate CLIP score (0.46 - 0.64): Partial overlap / potential out-of-context use -> MISLEADING
-    # 3. Low CLIP score (< 0.46): Contradiction or wrong entity/subject (e.g. cat vs dog, flood vs park) -> FAKE
-    if clip_score >= 0.65 and p_fake < 0.70:
+    # CLIP measures visual/caption alignment.  It cannot establish that a
+    # real-world assertion is false, so a weak match must remain inconclusive
+    # rather than being presented as a confident false verdict.
+    if clip_score >= 0.65:
         label = "True"
-        confidence = round(max(0.70, min(0.96, clip_score * 0.7 + p_real * 0.3)), 2)
+        confidence = round(max(0.70, min(0.92, clip_score)), 2)
         explanation = (
             f"Visual features directly corroborate the stated claim with strong multimodal consistency (CLIP match: {clip_score:.0%}). "
             f"The image content authenticates the core statement."
         )
-    elif clip_score < 0.46 or p_fake >= 0.72:
-        label = "False"
-        confidence = round(max(0.65, min(0.96, max(p_fake, 1.0 - clip_score))), 2)
-        explanation = (
-            f"Image-claim inconsistency detected (CLIP match: {clip_score:.0%}). "
-            f"The visual features contradict or do not depict the claimed subject/event."
-        )
     elif 0.46 <= clip_score < 0.65:
         label = "Misleading"
-        confidence = round(max(0.58, min(0.85, max(p_real, p_fake, clip_score))), 2)
+        confidence = round(max(0.58, min(0.80, clip_score)), 2)
         explanation = (
             f"The image and claim exhibit only partial or generic semantic alignment (CLIP match: {clip_score:.0%}). "
             f"Borderline consistency indicates potential out-of-context media usage or loose captioning."
         )
     else:
         label = "Unverifiable"
-        confidence = 0.50
-        explanation = f"Multimodal signals are ambiguous (CLIP match: {clip_score:.0%}). Inconclusive evidence."
+        confidence = round(max(0.50, min(0.75, 1.0 - clip_score)), 2)
+        explanation = (
+            f"The image does not provide a strong enough visual match for the stated claim (CLIP match: {clip_score:.0%}). "
+            "This result is inconclusive; it is not evidence that the claim is false."
+        )
 
     latency_ms = int((time.time() - start_time) * 1000)
 
@@ -236,7 +210,7 @@ def analyze(image_url: str, claim: str, language: str = "auto", input_type: str 
         "label": label,
         "confidence": confidence,
         "clipScore": round(float(clip_score), 2),
-        "evidenceScore": round(float(p_real if label == "True" else p_fake), 2),
+        "evidenceScore": round(float(clip_score), 2),
         "credibilityScore": 0.88,
         "explanation": explanation,
         "language": language if language != "auto" else "en",

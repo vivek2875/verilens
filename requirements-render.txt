@@ -7,6 +7,7 @@ python-dotenv==1.0.1
 numpy==1.26.4
 joblib==1.4.2
 pillow==11.0.0
+PyMuPDF==1.25.1
 requests==2.32.3
 pyyaml==6.0.2
 loguru==0.7.3

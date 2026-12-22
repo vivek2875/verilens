@@ -17,7 +17,7 @@ ML_DIR = Path(__file__).resolve().parent
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
-from predict import analyze, load_classifier, load_clip
+from predict import analyze, load_clip
 
 app = FastAPI(title="VeriLens ML Service", description="Multimodal Misinformation Verification with CLIP")
 
@@ -41,7 +41,6 @@ def startup():
     # while a deployment downloads models or when private artifacts are supplied
     # separately from the public source repository.
     if os.getenv("WARM_MODELS", "").lower() in {"1", "true", "yes"}:
-        load_classifier()
         load_clip()
 
 @app.get("/health")
