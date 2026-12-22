@@ -154,8 +154,21 @@ class FactCheckingOrchestrator:
             if not ingestion_result.verifiable_subclaims:
                 logger.warning("No verifiable subclaims found!")
                 results['verdict'] = {
-                    'final_verdict': 'NOT_SUPPORTED',
-                    'reason': 'No verifiable subclaims'
+                    # An opinion or otherwise non-factual input has not been
+                    # disproved.  Mark it as insufficient so the API maps it
+                    # to Unverifiable rather than the False/NOT_SUPPORTED UI.
+                    'final_verdict': 'INSUFFICIENT',
+                    'label_probs': {
+                        'supported': 0.0,
+                        'refuted': 0.0,
+                        'insufficient': 1.0,
+                    },
+                    'mode': 'input-validation',
+                    'reason': 'No verifiable subclaims',
+                    'explanation': (
+                        'This statement is subjective or does not contain a '
+                        'specific factual claim that can be verified against evidence.'
+                    ),
                 }
                 emit("notice", level="warning", message="No verifiable factual statements were found in the input.")
                 return results

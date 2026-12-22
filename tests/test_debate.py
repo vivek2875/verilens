@@ -135,6 +135,28 @@ def test_verify_text_output_matches_frontend_schema():
     json.dumps(out)  # must be JSON-serialisable for the Node bridge
 
 
+def test_non_verifiable_input_is_unverifiable_not_false():
+    """Opinions must never be represented as a refuted factual claim."""
+    from src.orchestrator import FactCheckingOrchestrator
+
+    orch = FactCheckingOrchestrator.__new__(FactCheckingOrchestrator)
+    orch.verify_claim = lambda **_: {
+        "verdict": {
+            "final_verdict": "INSUFFICIENT",
+            "label_probs": {"supported": 0.0, "refuted": 0.0, "insufficient": 1.0},
+            "mode": "input-validation",
+            "explanation": "This statement is subjective or does not contain a specific factual claim.",
+        },
+        "evidence": [],
+    }
+
+    out = orch.verify_text("Rohit Sharma is the best player of all time in cricket.")
+
+    assert out["label"] == "Unverifiable"
+    assert out["confidence"] == 1.0
+    assert out["verdictMode"] == "input-validation"
+
+
 def test_unreachable_llm_falls_back_to_heuristic_not_fake_debate():
     class DeadLLM:
         def generate(self, prompt, **_):
