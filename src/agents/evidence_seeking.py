@@ -203,7 +203,15 @@ class EvidenceSeekingAgent:
         claim_terms, passage_terms = terms(subclaim), terms(passage)
         if not claim_terms or not passage_terms:
             return 0.0
-        overlap = len(claim_terms & passage_terms) / len(claim_terms)
+        overlap_terms = claim_terms & passage_terms
+        # Preserve named entities: an "orbital" page is not relevant to an
+        # Earth/Sun claim merely because it shares the word "orbit".
+        entities = {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z0-9-]+\b", subclaim) if w.lower() not in self._STOP}
+        if len(entities) >= 2 and not entities.issubset(passage_terms):
+            return 0.0
+        if len(claim_terms) >= 3 and len(overlap_terms) < 2:
+            return 0.0
+        overlap = len(overlap_terms) / len(claim_terms)
         phrase = " ".join(re.findall(r"[a-z0-9]+", subclaim.lower()))
         return min(1.0, overlap + (0.20 if phrase and phrase in " ".join(re.findall(r"[a-z0-9]+", passage.lower())) else 0.0))
 
