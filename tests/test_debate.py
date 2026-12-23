@@ -172,6 +172,28 @@ def test_unreachable_llm_falls_back_to_heuristic_not_fake_debate():
     assert v.final_verdict == "SUPPORTED"  # keyword overlap with E1
 
 
+def test_heuristic_accepts_direct_factual_paraphrase():
+    """A source need not repeat the claim word-for-word to corroborate it."""
+    agent = VerdictPredictionAgent.__new__(VerdictPredictionAgent)
+    evidence = [SimpleNamespace(
+        source_name="UN population report",
+        passage="India became the world's most populous country in 2023.",
+    )]
+    verdict = agent._heuristic_verdict("India has the highest population in the world.", evidence, "")
+    assert verdict.supports == "supported"
+    assert verdict.p_supported >= 0.8
+
+
+def test_heuristic_keeps_related_but_incomplete_evidence_unverifiable():
+    agent = VerdictPredictionAgent.__new__(VerdictPredictionAgent)
+    evidence = [SimpleNamespace(
+        source_name="Travel guide",
+        passage="India is a country with a large population and diverse geography.",
+    )]
+    verdict = agent._heuristic_verdict("India has the highest population in the world.", evidence, "")
+    assert verdict.supports == "insufficient"
+
+
 def test_debate_streams_events_in_order():
     events = []
     agent = DebateAgent(ScriptedLLM(), PROMPTS, {"rounds": 2})

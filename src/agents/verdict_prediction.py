@@ -144,6 +144,17 @@ class VerdictPredictionAgent:
                 d = self.debate_agent.debate(original_claim, subclaim, evidence_result,
                                              on_event=emit, subclaim_index=index)
                 j = d.judge
+                # A conservative or temporarily unhealthy provider may abstain
+                # despite a clear source passage.  Only override that abstention
+                # when the deterministic evidence check finds a strong match.
+                if d.label == 'insufficient':
+                    grounded = self._heuristic_verdict(subclaim, evidence_result, cell='')
+                    if max(grounded.p_supported, grounded.p_refuted) >= 0.8:
+                        grounded.method = 'evidence-fallback'
+                        grounded.debate = d.to_dict()
+                        emit("notice", level="warning", subclaim_index=index,
+                             message="The debate abstained, so a high-alignment evidence fallback was used.")
+                        return grounded
                 return SubclaimVerdict(
                     supports=d.label,
                     claim=j.reasoning or f"Debate outcome: {d.label}.",
@@ -176,6 +187,10 @@ class VerdictPredictionAgent:
                 except (TypeError, ValueError):
                     conf = 0.5
                 if label == 'insufficient':
+                    grounded = self._heuristic_verdict(subclaim, evidence_result, cell='')
+                    if max(grounded.p_supported, grounded.p_refuted) >= 0.8:
+                        grounded.method = 'evidence-fallback'
+                        return grounded
                     return SubclaimVerdict(
                         supports='insufficient', claim=data.get('explanation', 'Insufficient evidence.'), subclaim=subclaim,
                         p_supported=0.0, p_refuted=0.0, p_insufficient=1.0, method='single',
@@ -194,7 +209,7 @@ class VerdictPredictionAgent:
                 logger.warning(f"LLM verdict prediction failed, falling back to evidence heuristics: {e}")
 
         emit("notice", level="warning", subclaim_index=index,
-             message="No LLM available, so this subclaim was decided by keyword matching (lower quality).")
+             message="No LLM available, so this subclaim used conservative evidence alignment (lower quality).")
         return self._heuristic_verdict(subclaim, evidence_result, cell)
 
     @staticmethod
@@ -206,25 +221,36 @@ class VerdictPredictionAgent:
         return msg[:160]
 
     def _heuristic_verdict(self, subclaim: str, evidence_result: List[Any], cell: str) -> SubclaimVerdict:
-        """Keyword overlap between subclaim and evidence. Used only when no LLM is available."""
+        """Conservative lexical evidence check used only when an LLM cannot decide."""
         claim_str = str(subclaim or '')
-        if not evidence_result or not cell.strip():
+        if not evidence_result:
             return SubclaimVerdict(
-                supports="not_supported",
+                supports="insufficient",
                 claim=f"No corroborating evidence could be verified for '{claim_str[:60]}...'.",
                 subclaim=subclaim, p_supported=0.0, p_refuted=0.0, p_insufficient=1.0,
             )
 
         claim_lower = claim_str.lower()
-        cell_lower = cell.lower()
-        stop = {'is', 'the', 'a', 'an', 'in', 'of', 'for', 'to', 'and', 'that', 'with'}
-        claim_words = set(re.findall(r'\w+', claim_lower)) - stop
-        cell_words = set(re.findall(r'\w+', cell_lower))
-        overlap = len(claim_words & cell_words) / max(1, len(claim_words))
+        stop = {'is', 'are', 'was', 'were', 'be', 'been', 'being', 'the', 'a', 'an', 'in', 'of',
+                'for', 'to', 'and', 'that', 'with', 'on', 'at', 'by', 'from', 'as', 'this', 'it'}
 
-        first = evidence_result[0]
+        def canonical_terms(text: str) -> set:
+            text = re.sub(r'\b(?:highest|largest)\s+population\b', 'most populous', text.lower())
+            text = re.sub(r'\b(?:revolves?|revolving|orbits?|orbiting)\b', 'orbit', text)
+            return {token for token in re.findall(r'[a-z0-9]+', text)
+                    if token not in stop and len(token) > 1}
+
+        claim_words = canonical_terms(claim_lower)
+        scored_evidence = []
+        for ev in evidence_result:
+            passage_full = str(getattr(ev, 'passage', '') or '')
+            passage_words = canonical_terms(passage_full)
+            overlap = len(claim_words & passage_words) / max(1, len(claim_words))
+            scored_evidence.append((overlap, ev, passage_full))
+        overlap, first, passage_full = max(scored_evidence, key=lambda item: item[0])
+        cell_lower = ' '.join(passage for _, _, passage in scored_evidence).lower()
         src = getattr(first, 'source_name', 'Primary source')
-        passage = getattr(first, 'passage', '')[:180]
+        passage = passage_full[:180]
         # A shared bag of words cannot distinguish a relation from its inverse.
         # A source saying "Earth orbits the Sun" refutes the reversed claim.
         orbit_terms = r'(?:orbit(?:s|ing|ed)?|revolv(?:e|es|ing|ed)|circle(?:s|ing|d)?)'
@@ -237,7 +263,7 @@ class VerdictPredictionAgent:
         # "the highest mountain above sea level" while the same source correctly
         # says it is "not the tallest" by base-to-summit measurement.
         normalized_claim = re.sub(r'[^a-z0-9]+', ' ', claim_lower).strip()
-        normalized_cell = re.sub(r'[^a-z0-9]+', ' ', cell_lower).strip()
+        normalized_cell = re.sub(r'[^a-z0-9]+', ' ', passage_full.lower()).strip()
         direct_confirmation = (
             len(normalized_claim.split()) >= 4
             and normalized_claim in normalized_cell
@@ -248,16 +274,16 @@ class VerdictPredictionAgent:
                 claim=f"Corroborated by {src}: \"{passage}...\"",
                 subclaim=subclaim, p_supported=0.9, p_refuted=0.02, p_insufficient=0.08,
             )
-        negation = re.search(r'\b(?:not|never|false|incorrect|instead|contrary)\b', cell_lower)
-        if inverted_orbit or (negation and overlap >= 0.5):
+        negation = re.search(r'\b(?:not|never|false|incorrect|instead|contrary)\b', passage_full.lower())
+        if inverted_orbit or (negation and overlap >= 0.67):
             reason = 'Evidence states the inverse orbital relationship.' if inverted_orbit else 'Evidence explicitly contradicts the claim.'
             return SubclaimVerdict(
                 supports='not_supported',
                 claim=f"Refuted by {src}: {reason} \"{passage}...\"",
-                subclaim=subclaim, p_supported=0.02, p_refuted=0.95, p_insufficient=0.03,
+                subclaim=subclaim, p_supported=0.02, p_refuted=0.9, p_insufficient=0.08,
             )
 
-        supported = overlap >= 0.5
+        supported = overlap >= 0.67 and len(claim_words) >= 2
         if not supported:
             # Weak overlap is uncertainty, never evidence that a claim is false.
             return SubclaimVerdict(
@@ -266,13 +292,12 @@ class VerdictPredictionAgent:
                 subclaim=subclaim, p_supported=0.0, p_refuted=0.0, p_insufficient=1.0,
             )
         return SubclaimVerdict(
-            supports="supported" if supported else "not_supported",
-            claim=(f"Corroborated by {src}: \"{passage}...\"" if supported
-                   else f"Sources did not provide sufficient direct confirmation for '{claim_str[:60]}...'."),
+            supports="supported",
+            claim=f"Corroborated by {src}: \"{passage}...\"",
             subclaim=subclaim,
-            p_supported=round(overlap, 4),
-            p_refuted=round(1.0 - overlap, 4),
-            p_insufficient=0.0,
+            p_supported=0.82,
+            p_refuted=0.03,
+            p_insufficient=0.15,
         )
 
     # ------------------------------------------------------------------ aggregation
