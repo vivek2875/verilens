@@ -96,7 +96,7 @@ export default function AnalysisPage() {
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <VerdictBadge verdict={analysis.label} size="lg" className="text-foreground" />
-          <span>{analysis.label === 'Unverifiable' ? 'Insufficient evidence' : `${Math.round(analysis.confidence * 100)}% verdict confidence`}</span>
+          <span>{analysis.label === 'Unverifiable' ? 'Insufficient evidence' : `${Math.round(analysis.confidence * 100)}% LLM verdict score (not calibrated)`}</span>
           <span>{formatDate(analysis.createdAt)}</span>
         </div>
       </header>
@@ -106,7 +106,7 @@ export default function AnalysisPage() {
           <Stat label="Evidence support" value={analysis.evidenceScore} />
           <Stat label="Source credibility" value={analysis.credibilityScore} />
         </div>
-        <p className="mt-3 text-sm text-muted-foreground">Visual alignment was not assessed. The verdict is based on retrieved evidence for the accompanying claim.</p>
+        <p className="mt-3 text-sm text-muted-foreground">Visual alignment: {analysis.clipScore > 0 ? 'assessed separately from factual accuracy' : 'Not assessed'}. The verdict is based on retrieved evidence for the accompanying claim.</p>
       )}
 
       {analysis.explanation && <p className="max-w-[68ch] text-lg leading-relaxed text-foreground/85">{analysis.explanation}</p>}

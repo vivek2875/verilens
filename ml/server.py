@@ -37,10 +37,9 @@ class AnalyzeRequest(BaseModel):
 
 @app.on_event("startup")
 def startup():
-    # Model artifacts are optional at boot so that health checks remain available
-    # while a deployment downloads models or when private artifacts are supplied
-    # separately from the public source repository.
-    if os.getenv("WARM_MODELS", "").lower() in {"1", "true", "yes"}:
+    # On a provisioned worker, load once at boot rather than during a user request.
+    # The free instance must keep ENABLE_CLIP unset because it cannot hold CLIP.
+    if os.getenv("ENABLE_CLIP", "").lower() in {"1", "true", "yes"}:
         load_clip()
 
 @app.get("/health")
@@ -51,7 +50,8 @@ def health():
 def readiness():
     """Expose capability readiness; /health alone is only a process liveness check."""
     clip = clip_readiness()
-    return {"status": "ready", "text_pdf": True, "visual_alignment": clip}
+    status = "ready" if (not clip["enabled"] or clip["ready"]) else "degraded"
+    return {"status": status, "text_pdf": True, "visual_alignment": clip}
 
 @app.post("/analyze")
 def analyze_endpoint(payload: AnalyzeRequest, x_api_key: Optional[str] = Header(None)):

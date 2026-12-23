@@ -13,7 +13,7 @@ export default function EvaluationPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-14 sm:px-6">
       <h1 className="font-serif text-4xl font-medium tracking-tight sm:text-5xl">Evaluation</h1>
-      <p className="mt-3 text-muted-foreground">Image + text model on a held-out test set of 200 image–claim pairs.</p>
+      <p className="mt-3 text-muted-foreground">Held-out validation results (200 labeled claim pairs). Production verdicts use retrieved evidence; visual alignment is reported separately when the CLIP capability is available.</p>
 
       <dl className="mt-12 grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-4">
         {METRICS.map((m) => (

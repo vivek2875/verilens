@@ -81,7 +81,7 @@ function Score({ claims, summary, running }: { claims: LiveClaim[]; summary?: XR
       <div>
         <div className="font-serif text-6xl tabular-nums leading-none">{score == null ? '–' : `${Math.round(score * 100)}%`}</div>
         <div className="mt-2 text-sm text-muted-foreground">
-          {claims.length === 0 ? (running ? 'Finding claims' : 'No claims found') : 'of checked claims hold up'}
+          {claims.length === 0 ? (running ? 'Finding claims' : 'No claims found') : `${sup} of ${claims.length} claims supported${ins ? `; ${ins} insufficient evidence` : ''}`}
         </div>
       </div>
       {claims.length > 0 && (

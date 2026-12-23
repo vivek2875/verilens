@@ -110,7 +110,15 @@ class EvidenceSeekingAgent:
             accepted_sources = 0
             attempted_urls = 0
             seen_urls, seen_passages = set(), set()
-            for query in qr.queries:
+            queries = list(dict.fromkeys(qr.queries or []))
+            # A second formulation is only used when the initial queries did not
+            # produce useful evidence. It prevents one poor query formulation from
+            # turning a well-documented claim into "unverifiable".
+            for suffix in (" evidence", " official source"):
+                alternate = f"{qr.subclaim_text}{suffix}".strip()
+                if alternate and alternate not in queries:
+                    queries.append(alternate)
+            for query in queries:
                 if accepted_sources >= self.max_sources_per_subclaim or attempted_urls >= self.max_retrieval_attempts:
                     break
                 # Stage 1: Search
@@ -157,14 +165,15 @@ class EvidenceSeekingAgent:
                             key = re.sub(r'\W+', ' ', passage.lower()).strip()[:300]
                             if score >= self.min_relevance_score and key not in seen_passages:
                                 seen_passages.add(key)
-                                relevant.append(passage)
+                                relevant.append((score, passage))
                         # A source only consumes a useful-source slot when it yields
                         # at least one claim-relevant passage. Failed/irrelevant pages
                         # leave room for alternate queries and providers.
                         if not relevant:
                             continue
                         accepted_sources += 1
-                        for passage in relevant:
+                        # Pass the most claim-relevant source text to debate first.
+                        for _, passage in sorted(relevant, key=lambda item: item[0], reverse=True):
                             evidence = Evidence(
                                 source_url=url,
                                 source_name=content.title or url,
@@ -213,7 +222,9 @@ class EvidenceSeekingAgent:
             return 0.0
         overlap = len(overlap_terms) / len(claim_terms)
         phrase = " ".join(re.findall(r"[a-z0-9]+", subclaim.lower()))
-        return min(1.0, overlap + (0.20 if phrase and phrase in " ".join(re.findall(r"[a-z0-9]+", passage.lower())) else 0.0))
+        # Give an ordered phrase a modest boost, but do not allow a generic term
+        # such as "orbit" to outweigh entity and multi-term checks above.
+        return min(1.0, overlap + (0.15 if phrase and phrase in " ".join(re.findall(r"[a-z0-9]+", passage.lower())) else 0.0))
 
     _STOP = {
         'is', 'the', 'a', 'an', 'in', 'of', 'for', 'to', 'and', 'what', 'who', 'did', 'was', 'does',

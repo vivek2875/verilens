@@ -69,6 +69,23 @@ def clip_readiness():
         "error": _clip_error,
     }
 
+
+def visual_alignment(image_input, claim: str):
+    """Return an explicitly non-factual image/text alignment result.
+
+    This capability is enabled only on a provisioned worker via ENABLE_CLIP.
+    It never changes the evidence-based factual verdict.
+    """
+    if os.getenv("ENABLE_CLIP", "").lower() not in {"1", "true", "yes"}:
+        return {"label": "Not assessed", "score": None, "warning": "Visual alignment is unavailable on this deployment."}
+    try:
+        image = fetch_image(image_input)
+        _, _, score = get_embeddings(image, claim)
+        label = "Strong Match" if score >= 0.70 else "Partial Match" if score >= 0.42 else "Weak Match"
+        return {"label": label, "score": round(score, 3), "warning": None}
+    except Exception as exc:
+        return {"label": "Not assessed", "score": None, "warning": f"Visual alignment could not be assessed: {exc}"}
+
 def fetch_image(image_input):
     from PIL import Image, ImageFile
     ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -195,10 +212,13 @@ def analyze(image_url: str, claim: str, language: str = "auto", input_type: str 
     # verification. Verify the associated claim against web evidence first.
     start_time = time.time()
     factual = get_orchestrator().verify_text(claim=claim, language=language, on_event=on_event)
-    factual["clipScore"] = 0.0
-    factual["visualAlignment"] = "Not assessed"
+    alignment = visual_alignment(image_url, claim)
+    # A CLIP score is a visual alignment signal, never a probability that a claim is true.
+    factual["clipScore"] = alignment["score"] if alignment["score"] is not None else 0.0
+    factual["visualAlignment"] = alignment["label"]
     factual["explanation"] = (
-        "Factual verdict is based on retrieved web evidence. Visual alignment was not assessed on the free production instance. "
+        "Factual verdict is based on retrieved web evidence. "
+        + (f"Visual alignment: {alignment['label']}. " if alignment["label"] != "Not assessed" else "Visual alignment was not assessed. ")
         + factual.get("explanation", "")
     )
     factual["latencyMs"] = int((time.time() - start_time) * 1000)

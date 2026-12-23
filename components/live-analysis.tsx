@@ -174,7 +174,7 @@ export function LiveAnalysis({ state, onReset, onCancel }: { state: LiveState; o
           {final && state.done ? (
             <div className="animate-in fade-in flex flex-wrap items-center gap-x-6 gap-y-3 duration-500">
               <span className={cn('font-serif text-3xl', final.color)}>{final.word}</span>
-              <span className="text-sm text-muted-foreground">{state.done.label === 'Unverifiable' ? 'Insufficient evidence' : `${Math.round(state.done.confidence * 100)}% verdict confidence`}</span>
+              <span className="text-sm text-muted-foreground">{state.done.label === 'Unverifiable' ? 'Insufficient evidence' : `${Math.round(state.done.confidence * 100)}% LLM verdict score (not calibrated)`}</span>
               <Button asChild size="sm" className="ml-auto">
                 <Link href={`/analysis/${state.done.id}`}>Open report</Link>
               </Button>
