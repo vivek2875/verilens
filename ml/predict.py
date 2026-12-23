@@ -107,7 +107,9 @@ def get_embeddings(image, text):
         img_emb = img_features.cpu().numpy().flatten()
 
     # Text embedding
-    txt_inputs = processor(text=[text[:77]], return_tensors="pt", padding=True, truncation=True).to(device)
+    # CLIP's limit is 77 *tokens*, not characters.  Let the processor apply
+    # its tokenizer-aware truncation so meaningful longer captions survive.
+    txt_inputs = processor(text=[text], return_tensors="pt", padding=True, truncation=True).to(device)
     with torch.no_grad():
         txt_features = model.get_text_features(**txt_inputs)
         txt_features = txt_features / txt_features.norm(dim=-1, keepdim=True)
